@@ -56,6 +56,41 @@ hanem közvetlenül — így a nyers protokollüzenetek is láthatók maradnak,
 ami egy inspector-jellegű eszköznél kifejezetten a lényeg (részletesen:
 lásd a **MCP protokoll implementáció** szekciót).
 
+## MCP protokoll implementáció
+
+Az app az MCP protokollt **kézzel implementálja** JSON-RPC 2.0 üzeneteként
+Streamable HTTP transporton — nem használja a hivatalos Kotlin SDK-t. Ez
+szándékos döntés: egy inspector eszköznél a nyers protokollüzenetek
+láthatósága a lényeg, az SDK ezt elrejtené.
+
+**Kapcsolódási sorrend:**
+
+1. `initialize` → a válaszból kimentésre kerül a `Mcp-Session-Id` fejléc és
+   a szerver `capabilities`-e
+2. `notifications/initialized` — notification, nincs `id` és nincs válasz
+3. `tools/list` → `result.tools[]`: `name`, `description`, `inputSchema`
+4. `tools/call` → `params: { name, arguments }`
+
+**Minden kérés** `POST <szerver URL>`, az alábbi fejlécekkel:
+
+```
+Content-Type: application/json
+Accept: application/json, text/event-stream
+Mcp-Session-Id: <session>            # az initialize válaszából, utána minden kérésben
+MCP-Protocol-Version: 2025-06-18
+<profilban megadott egyedi fejlécek>  # pl. Authorization, API kulcs
+```
+
+**Válaszkezelés** — a szerver `Content-Type`-jától függően két ág:
+
+- `application/json` → egyszerű JSON body
+- `text/event-stream` → SSE; `event: message` / `data: {...}` sorok, akár
+  több event egy streamben. A `data:` sorok JSON-ját az app összegyűjti, és
+  az `id` alapján párosítja a kéréshez.
+
+A JSON-RPC `error` objektum (`code`, `message`, `data`) nyersen jelenik meg,
+soha nem nyelődik el — HTTP 4xx/5xx válasz body-ja ugyanígy.
+
 ## Biztonság és adatkezelés
 
 Az app **külső szerverekhez** csatlakozik, gyakran hitelesítő adatokkal
@@ -92,41 +127,6 @@ parancs szükséges.
 4. Töltsd ki a generált űrlapot, majd nyomd meg a **Hívás** gombot
 5. Nézd meg a választ formázott vagy nyers nézetben, esetleg másold ki
 6. A **Napló** képernyőn bármikor visszanézhető, mi ment ki és mi jött vissza
-
-## MCP protokoll implementáció
-
-Az app az MCP protokollt **kézzel implementálja** JSON-RPC 2.0 üzeneteként
-Streamable HTTP transporton — nem használja a hivatalos Kotlin SDK-t. Ez
-szándékos döntés: egy inspector eszköznél a nyers protokollüzenetek
-láthatósága a lényeg, az SDK ezt elrejtené.
-
-**Kapcsolódási sorrend:**
-
-1. `initialize` → a válaszból kimentésre kerül a `Mcp-Session-Id` fejléc és
-   a szerver `capabilities`-e
-2. `notifications/initialized` — notification, nincs `id` és nincs válasz
-3. `tools/list` → `result.tools[]`: `name`, `description`, `inputSchema`
-4. `tools/call` → `params: { name, arguments }`
-
-**Minden kérés** `POST <szerver URL>`, az alábbi fejlécekkel:
-
-```
-Content-Type: application/json
-Accept: application/json, text/event-stream
-Mcp-Session-Id: <session>            # az initialize válaszából, utána minden kérésben
-MCP-Protocol-Version: 2025-06-18
-<profilban megadott egyedi fejlécek>  # pl. Authorization, API kulcs
-```
-
-**Válaszkezelés** — a szerver `Content-Type`-jától függően két ág:
-
-- `application/json` → egyszerű JSON body
-- `text/event-stream` → SSE; `event: message` / `data: {...}` sorok, akár
-  több event egy streamben. A `data:` sorok JSON-ját az app összegyűjti, és
-  az `id` alapján párosítja a kéréshez.
-
-A JSON-RPC `error` objektum (`code`, `message`, `data`) nyersen jelenik meg,
-soha nem nyelődik el — HTTP 4xx/5xx válasz body-ja ugyanígy.
 
 ## Hibakeresés / ismert korlátok
 
