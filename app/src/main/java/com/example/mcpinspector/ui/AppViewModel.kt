@@ -10,12 +10,15 @@ import com.example.mcpinspector.mcp.JsonRpcResponse
 import com.example.mcpinspector.mcp.McpClient
 import com.example.mcpinspector.mcp.ToolDescriptor
 import com.example.mcpinspector.mcp.ToolsListOutcome
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 sealed interface ConnectionStatus {
     data object Idle : ConnectionStatus
@@ -34,7 +37,20 @@ data class ConnectionUiState(
 data class ToolCallUiState(
     val isLoading: Boolean = false,
     val response: JsonRpcResponse? = null,
+    /** Transport-level error (network failure); protocol-level errors arrive as [response]. */
+    val error: String? = null,
 )
+
+/** Maps a Ktor/Java network exception to a user-facing Hungarian message. */
+internal fun networkErrorMessage(t: Throwable): String = when (t) {
+    is io.ktor.client.network.sockets.ConnectTimeoutException -> "Nem sikerült kapcsolódni: időtúllépés. Ellenőrizd a címet és a hálózatot."
+    is io.ktor.client.network.sockets.SocketTimeoutException -> "A szerver nem válaszolt időben."
+    is io.ktor.client.plugins.HttpRequestTimeoutException -> "A kérés túllépte az időlimitet."
+    is java.net.UnknownHostException -> "A kiszolgáló nem található: ellenőrizd a címet."
+    is java.net.ConnectException -> "Nem sikerült kapcsolódni: ${t.message ?: "ismeretlen hiba"}"
+    is java.io.IOException -> "Hálózati hiba: ${t.message ?: "ismeretlen hiba"}"
+    else -> "Váratlan hiba: ${t.message ?: t.javaClass.simpleName}"
+}
 
 class AppViewModel(
     application: Application,
@@ -52,6 +68,7 @@ class AppViewModel(
     val logEntries = LogStore.entries
 
     private var client: McpClient? = null
+    private var toolCallJob: Job? = null
 
     private val _connection = MutableStateFlow(ConnectionUiState())
     val connection: StateFlow<ConnectionUiState> = _connection
@@ -68,6 +85,9 @@ class AppViewModel(
     }
 
     fun connect(profile: ServerProfile) {
+        // A régi in-flight tool-hívás leállítása, mielőtt a klienst lezárjuk:
+        // cancel után a coroutine CancellationException-t dob, nem írja felül az állapotot.
+        toolCallJob?.cancel()
         client?.close()
         _toolCall.value = ToolCallUiState()
         _connection.value = ConnectionUiState(status = ConnectionStatus.Connecting)
@@ -76,14 +96,28 @@ class AppViewModel(
         client = newClient
 
         viewModelScope.launch {
-            val initResponse = newClient.initialize()
+            val initResponse = try {
+                newClient.initialize()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _connection.value = ConnectionUiState(status = ConnectionStatus.Error(networkErrorMessage(e)))
+                return@launch
+            }
             val initError = initResponse.error
             if (initError != null) {
                 _connection.value = ConnectionUiState(status = ConnectionStatus.Error(initError.message))
                 return@launch
             }
 
-            when (val outcome = newClient.listTools()) {
+            val outcome = try {
+                newClient.listTools()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                ToolsListOutcome.Error(JsonRpcError(code = -1, message = networkErrorMessage(e)))
+            }
+            when (outcome) {
                 is ToolsListOutcome.Success -> _connection.value = ConnectionUiState(
                     status = ConnectionStatus.Connected,
                     capabilities = newClient.capabilities,
@@ -103,8 +137,20 @@ class AppViewModel(
     fun callTool(name: String, arguments: JsonObject) {
         val activeClient = client ?: return
         _toolCall.value = ToolCallUiState(isLoading = true)
-        viewModelScope.launch {
-            val response = activeClient.callTool(name, arguments)
+        toolCallJob = viewModelScope.launch {
+            val response = try {
+                activeClient.callTool(name, arguments)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                JsonRpcResponse(
+                    id = JsonPrimitive(0),
+                    error = JsonRpcError(code = -1, message = networkErrorMessage(e)),
+                )
+            }
+            // Ha közben más profilhoz csatlakoztunk (connect lezárta a klienst),
+            // az elavult választ eldobjuk - nem írhatja felül az új állapotot.
+            if (client !== activeClient) return@launch
             _toolCall.value = ToolCallUiState(isLoading = false, response = response)
         }
     }
