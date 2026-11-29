@@ -56,7 +56,7 @@ class AppViewModel(
     application: Application,
     /** Test seam: lets tests inject a McpClient backed by a scripted HTTP engine. */
     private val clientFactory: (ServerProfile) -> McpClient = { profile ->
-        McpClient(profile) { exchange -> LogStore.record(profile.name, exchange) }
+        McpClient(profile, onExchange = { exchange -> LogStore.record(profile.name, exchange) })
     },
 ) : AndroidViewModel(application) {
 

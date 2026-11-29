@@ -37,7 +37,7 @@ object TokenCrypto : HeaderCipher {
             .withMasterKeyUri(MASTER_KEY_URI)
             .build()
             .keysetHandle
-            .getAead(KeyTemplates.get("AES256_GCM_SIV"))
+            .getPrimitive(Aead::class.java)
     }
 
     /** Early init from Application.onCreate / ProfileStore construction; forces lazy keystore setup. */

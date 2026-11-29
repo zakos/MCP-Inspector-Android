@@ -104,19 +104,19 @@ open class McpClient(
         }
         // A tools/call hosszú ideig futhat szerveroldalon - a 30 s alap helyett
         // 120 s per-request timeout jut neki.
-        return send("tools/call", params, requestTimeoutMillis = 120_000)
+        return send("tools/call", params, perRequestTimeoutMillis = 120_000)
     }
 
     open fun close() {
         http.close()
     }
 
-    private suspend fun send(method: String, params: JsonElement?, requestTimeoutMillis: Long? = null): JsonRpcResponse {
+    private suspend fun send(method: String, params: JsonElement?, perRequestTimeoutMillis: Long? = null): JsonRpcResponse {
         val id = nextRequestId()
         val bodyText = json.encodeToString(JsonRpcRequest(id = id, method = method, params = params))
         val reqHeaders = buildRequestHeaders()
 
-        val httpResponse = postRpc(bodyText, reqHeaders, requestTimeoutMillis)
+        val httpResponse = postRpc(bodyText, reqHeaders, perRequestTimeoutMillis)
         val responseBody = runCatching { httpResponse.bodyAsText() }.getOrDefault("")
         recordExchange(method, reqHeaders, bodyText, httpResponse, responseBody)
 
@@ -135,7 +135,7 @@ open class McpClient(
     private suspend fun postRpc(
         bodyText: String,
         reqHeaders: Map<String, String>,
-        requestTimeoutMillis: Long? = null,
+        perRequestTimeoutMillis: Long? = null,
     ): HttpResponse =
         http.post(profile.url) {
             reqHeaders.forEach { (key, value) ->
@@ -143,7 +143,7 @@ open class McpClient(
             }
             contentType(ContentType.Application.Json)
             setBody(bodyText)
-            requestTimeoutMillis?.let { timeout { requestTimeoutMillis = it } }
+            perRequestTimeoutMillis?.let { timeout { requestTimeoutMillis = it } }
         }
 
     private fun recordExchange(
