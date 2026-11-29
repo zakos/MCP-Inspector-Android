@@ -72,6 +72,7 @@ dependencies {
     implementation(libs.ktor.client.core)
     implementation(libs.ktor.client.cio)
     implementation(libs.kotlinx.serialization.json)
+    implementation("com.google.crypto.tink:tink-android:1.16.0")
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.serialization.json)

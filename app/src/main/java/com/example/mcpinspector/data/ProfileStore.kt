@@ -12,8 +12,15 @@ import kotlinx.serialization.json.Json
 // internal (not private) so same-module unit tests can seed/clear raw DataStore state.
 internal val Context.dataStore by preferencesDataStore(name = "server_profiles")
 
-/** Persists [ServerProfile]s (including their header values, e.g. bearer tokens) via DataStore. */
-class ProfileStore(private val context: Context) {
+/** Persists [ServerProfile]s in DataStore; header values are sealed via [HeaderCipher]. */
+class ProfileStore(
+    private val context: Context,
+    /** Test seam: lets unit tests inject a fake cipher instead of the real Android Keystore setup. */
+    private val cipher: HeaderCipher = TokenCrypto,
+) {
+    init {
+        if (cipher === TokenCrypto) TokenCrypto.init(context)
+    }
 
     private val profilesKey = stringPreferencesKey("profiles_json")
     private val json = Json { ignoreUnknownKeys = true }
@@ -24,7 +31,9 @@ class ProfileStore(private val context: Context) {
 
     suspend fun upsert(profile: ServerProfile) {
         context.dataStore.edit { prefs ->
-            val updated = decode(prefs[profilesKey]).filterNot { it.id == profile.id } + profile
+            // Csak a header értékek mennek titkosítva; a kulcsok (header nevek) plaintextek.
+            val toStore = profile.copy(headers = profile.headers.mapValues { (_, v) -> cipher.encrypt(v) })
+            val updated = decode(prefs[profilesKey]).filterNot { it.id == profile.id } + toStore
             prefs[profilesKey] = json.encodeToString(updated)
         }
     }
@@ -39,5 +48,6 @@ class ProfileStore(private val context: Context) {
     private fun decode(raw: String?): List<ServerProfile> {
         if (raw == null) return emptyList()
         return runCatching { json.decodeFromString<List<ServerProfile>>(raw) }.getOrDefault(emptyList())
+            .map { it.copy(headers = it.headers.mapValues { (_, v) -> cipher.decrypt(v) }) }
     }
 }
