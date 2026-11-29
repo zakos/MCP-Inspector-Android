@@ -68,6 +68,7 @@ private fun McpInspectorApp(viewModel: AppViewModel = viewModel()) {
                     tool = tool,
                     toolCallState = toolCall,
                     onCall = { args -> viewModel.callTool(tool.name, args) },
+                    onClearError = { viewModel.clearToolCallError() },
                     onBack = { navController.popBackStack() },
                 )
             }

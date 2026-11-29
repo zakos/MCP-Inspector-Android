@@ -3,6 +3,8 @@ package com.example.mcpinspector.mcp
 import com.example.mcpinspector.data.ServerProfile
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.cio.CIO
+import io.ktor.client.plugins.HttpTimeout
+import io.ktor.client.plugins.timeout
 import io.ktor.client.request.headers
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
@@ -37,9 +39,11 @@ data class McpExchange(
  * plus the `notifications/initialized` notification. Every exchange is reported via
  * [onExchange] so the UI can show the raw protocol traffic, not just parsed results.
  */
-class McpClient(
+open class McpClient(
     private val profile: ServerProfile,
     private val onExchange: (McpExchange) -> Unit = {},
+    /** Test seam: inject a MockEngine-backed HttpClient instead of the real CIO engine. */
+    httpClient: HttpClient? = null,
 ) {
     private val json = Json {
         ignoreUnknownKeys = true
@@ -48,7 +52,13 @@ class McpClient(
         // szerint viszont ez kötelező tag, hiánya "invalid request" hibát okoz.
         encodeDefaults = true
     }
-    private val http = HttpClient(CIO)
+    private val http = httpClient ?: HttpClient(CIO) {
+        install(HttpTimeout) {
+            connectTimeoutMillis = 10_000
+            requestTimeoutMillis = 30_000
+            socketTimeoutMillis = 30_000
+        }
+    }
 
     private var sessionId: String? = null
 
@@ -92,19 +102,21 @@ class McpClient(
             put("name", name)
             put("arguments", arguments)
         }
-        return send("tools/call", params)
+        // A tools/call hosszú ideig futhat szerveroldalon - a 30 s alap helyett
+        // 120 s per-request timeout jut neki.
+        return send("tools/call", params, perRequestTimeoutMillis = 120_000)
     }
 
-    fun close() {
+    open fun close() {
         http.close()
     }
 
-    private suspend fun send(method: String, params: JsonElement?): JsonRpcResponse {
+    private suspend fun send(method: String, params: JsonElement?, perRequestTimeoutMillis: Long? = null): JsonRpcResponse {
         val id = nextRequestId()
         val bodyText = json.encodeToString(JsonRpcRequest(id = id, method = method, params = params))
         val reqHeaders = buildRequestHeaders()
 
-        val httpResponse = postRpc(bodyText, reqHeaders)
+        val httpResponse = postRpc(bodyText, reqHeaders, perRequestTimeoutMillis)
         val responseBody = runCatching { httpResponse.bodyAsText() }.getOrDefault("")
         recordExchange(method, reqHeaders, bodyText, httpResponse, responseBody)
 
@@ -120,13 +132,18 @@ class McpClient(
         recordExchange(method, reqHeaders, bodyText, httpResponse, responseBody)
     }
 
-    private suspend fun postRpc(bodyText: String, reqHeaders: Map<String, String>): HttpResponse =
+    private suspend fun postRpc(
+        bodyText: String,
+        reqHeaders: Map<String, String>,
+        perRequestTimeoutMillis: Long? = null,
+    ): HttpResponse =
         http.post(profile.url) {
             reqHeaders.forEach { (key, value) ->
                 if (!key.equals(HttpHeaders.ContentType, ignoreCase = true)) headers.append(key, value)
             }
             contentType(ContentType.Application.Json)
             setBody(bodyText)
+            perRequestTimeoutMillis?.let { timeout { requestTimeoutMillis = it } }
         }
 
     private fun recordExchange(

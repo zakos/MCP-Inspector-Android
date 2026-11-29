@@ -22,6 +22,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.example.mcpinspector.data.ServerProfile
 import com.example.mcpinspector.mcp.ToolDescriptor
+import com.example.mcpinspector.ui.components.ErrorBanner
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -76,13 +77,12 @@ fun ServerDetailScreen(
                 }
 
                 is ConnectionStatus.Error -> item {
-                    Card(Modifier.fillMaxWidth().padding(16.dp)) {
-                        Text(
-                            "Hiba: ${status.message}",
-                            color = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.padding(12.dp),
-                        )
-                    }
+                    ErrorBanner(
+                        message = status.message,
+                        modifier = Modifier.padding(16.dp),
+                        onRetry = onConnect,
+                        onDismiss = null,
+                    )
                 }
 
                 ConnectionStatus.Connected -> {

@@ -83,6 +83,17 @@ class SseParserTest {
     }
 
     @Test
+    fun `crlf line endings are handled`() {
+        val raw = "event: message\r\ndata: {\"id\":1}\r\n\r\n"
+
+        val events = parseSseEvents(raw)
+
+        assertEquals(1, events.size)
+        assertEquals("message", events[0].event)
+        assertEquals("{\"id\":1}", events[0].data)
+    }
+
+    @Test
     fun `json payloads are parsed and malformed ones are skipped`() {
         val raw = buildString {
             append("event: message\ndata: {\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"ok\":true}}\n\n")
