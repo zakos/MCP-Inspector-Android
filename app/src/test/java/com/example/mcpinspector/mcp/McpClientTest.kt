@@ -3,7 +3,7 @@ package com.example.mcpinspector.mcp
 import com.example.mcpinspector.data.ServerProfile
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
-import io.ktor.client.engine.mock.MockHttpRequest
+import io.ktor.client.request.HttpRequestData
 import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
@@ -29,15 +29,15 @@ class McpClientTest {
 
     private val json = Json { ignoreUnknownKeys = true }
 
-    private fun requestBody(request: MockHttpRequest): String =
+    private fun requestBody(request: HttpRequestData): String =
         (request.body as OutgoingContent.ByteArrayContent).bytes.decodeToString()
 
-    private fun requestIdOf(request: MockHttpRequest): String =
+    private fun requestIdOf(request: HttpRequestData): String =
         json.parseToJsonElement(requestBody(request)).jsonObject["id"]!!.toString()
 
     @Test
     fun `sse response selects the event matching the request id and propagates the session id`() = runBlocking {
-        val requests = mutableListOf<MockHttpRequest>()
+        val requests = mutableListOf<HttpRequestData>()
         val engine = MockEngine { request ->
             requests += request
             val body = requestBody(request)
@@ -52,15 +52,15 @@ class McpClientTest {
                     },
                     status = HttpStatusCode.OK,
                     headers = headersOf(
-                        HttpHeaders.ContentType to "text/event-stream",
-                        "Mcp-Session-Id" to "sess-123",
+                        HttpHeaders.ContentType to listOf("text/event-stream"),
+                        "Mcp-Session-Id" to listOf("sess-123"),
                     ),
                 )
             } else {
                 respond(
                     content = """{"jsonrpc":"2.0","id":$id,"result":{"tools":[{"name":"echo","description":"echoes"}]}}""",
                     status = HttpStatusCode.OK,
-                    headers = headersOf(HttpHeaders.ContentType to "application/json"),
+                    headers = headersOf(HttpHeaders.ContentType to listOf("application/json")),
                 )
             }
         }
@@ -98,7 +98,7 @@ class McpClientTest {
             respond(
                 content = """{"jsonrpc":"2.0","id":$id,"error":{"code":404,"message":"not found"}}""",
                 status = HttpStatusCode.NotFound,
-                headers = headersOf(HttpHeaders.ContentType to "application/json"),
+                headers = headersOf(HttpHeaders.ContentType to listOf("application/json")),
             )
         }
 

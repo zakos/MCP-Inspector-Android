@@ -8,7 +8,7 @@ import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
-import io.ktor.http.content.toByteArray
+import io.ktor.http.content.OutgoingContent
 import io.ktor.http.headersOf
 import java.io.IOException
 import java.net.ConnectException
@@ -57,7 +57,7 @@ class AppViewModelTest {
         respond(
             content = "boom",
             status = HttpStatusCode.InternalServerError,
-            headers = headersOf(HttpHeaders.ContentType to "application/json"),
+            headers = headersOf(HttpHeaders.ContentType to listOf("application/json")),
         )
     })
 
@@ -74,17 +74,17 @@ class AppViewModelTest {
     private fun connectSucceedingHttp(toolCallHandler: suspend (callCount: Int) -> String?): HttpClient {
         var callCount = 0
         return HttpClient(MockEngine { request ->
-            val body = request.body.toByteArray().decodeToString()
+            val body = (request.body as OutgoingContent.ByteArrayContent).bytes.decodeToString()
             when {
                 body.contains("\"initialize\"") -> respond(
                     content = initJson,
                     status = HttpStatusCode.OK,
-                    headers = headersOf(HttpHeaders.ContentType to "application/json"),
+                    headers = headersOf(HttpHeaders.ContentType to listOf("application/json")),
                 )
                 body.contains("\"tools/list\"") -> respond(
                     content = toolsJson,
                     status = HttpStatusCode.OK,
-                    headers = headersOf(HttpHeaders.ContentType to "application/json"),
+                    headers = headersOf(HttpHeaders.ContentType to listOf("application/json")),
                 )
                 body.contains("\"tools/call\"") -> {
                     callCount++
@@ -93,13 +93,13 @@ class AppViewModelTest {
                     respond(
                         content = okCall(id = 2 + callCount, result = result),
                         status = HttpStatusCode.OK,
-                        headers = headersOf(HttpHeaders.ContentType to "application/json"),
+                        headers = headersOf(HttpHeaders.ContentType to listOf("application/json")),
                     )
                 }
                 else -> respond(
                     content = "{}",
                     status = HttpStatusCode.OK,
-                    headers = headersOf(HttpHeaders.ContentType to "application/json"),
+                    headers = headersOf(HttpHeaders.ContentType to listOf("application/json")),
                 )
             }
         })
@@ -219,14 +219,14 @@ class AppViewModelTest {
                 profile,
                 onExchange = {},
                 httpClient = HttpClient(MockEngine { request ->
-                    val body = request.body.toByteArray().decodeToString()
+                    val body = (request.body as OutgoingContent.ByteArrayContent).bytes.decodeToString()
                     if (body.contains("\"initialize\"")) {
                         if (profile.name == "slow") {
                             gate.await()
                             respond(
                                 content = initJson,
                                 status = HttpStatusCode.OK,
-                                headers = headersOf(HttpHeaders.ContentType to "application/json"),
+                                headers = headersOf(HttpHeaders.ContentType to listOf("application/json")),
                             )
                         } else {
                             throw IOException("fast elszáll")
@@ -235,7 +235,7 @@ class AppViewModelTest {
                         respond(
                             content = toolsJson,
                             status = HttpStatusCode.OK,
-                            headers = headersOf(HttpHeaders.ContentType to "application/json"),
+                            headers = headersOf(HttpHeaders.ContentType to listOf("application/json")),
                         )
                     }
                 }),
