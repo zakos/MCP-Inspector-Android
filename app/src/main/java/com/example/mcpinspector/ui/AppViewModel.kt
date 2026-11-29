@@ -16,9 +16,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
 
 sealed interface ConnectionStatus {
     data object Idle : ConnectionStatus
@@ -70,6 +70,9 @@ class AppViewModel(
     private var client: McpClient? = null
     private var toolCallJob: Job? = null
 
+    /** Növekszik minden [connect]-nél és [callTool]-nál; az elavult in-flight eredményt eldobjuk. */
+    private var callGeneration = 0
+
     private val _connection = MutableStateFlow(ConnectionUiState())
     val connection: StateFlow<ConnectionUiState> = _connection
 
@@ -88,6 +91,7 @@ class AppViewModel(
         // A régi in-flight tool-hívás leállítása, mielőtt a klienst lezárjuk:
         // cancel után a coroutine CancellationException-t dob, nem írja felül az állapotot.
         toolCallJob?.cancel()
+        callGeneration++ // minden in-flight tool-hívás eredménye elavul, még ha a cancel már nem is éri el
         client?.close()
         _toolCall.value = ToolCallUiState()
         _connection.value = ConnectionUiState(status = ConnectionStatus.Connecting)
@@ -101,9 +105,12 @@ class AppViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                if (client !== newClient) return@launch
                 _connection.value = ConnectionUiState(status = ConnectionStatus.Error(networkErrorMessage(e)))
                 return@launch
             }
+            // Stale connect: ha közben más profilhoz csatlakoztunk, ez a coroutine már nem írhat.
+            if (client !== newClient) return@launch
             val initError = initResponse.error
             if (initError != null) {
                 _connection.value = ConnectionUiState(status = ConnectionStatus.Error(initError.message))
@@ -115,8 +122,11 @@ class AppViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                ToolsListOutcome.Error(JsonRpcError(code = -1, message = networkErrorMessage(e)))
+                if (client !== newClient) return@launch
+                _connection.value = ConnectionUiState(status = ConnectionStatus.Error(networkErrorMessage(e)))
+                return@launch
             }
+            if (client !== newClient) return@launch
             when (outcome) {
                 is ToolsListOutcome.Success -> _connection.value = ConnectionUiState(
                     status = ConnectionStatus.Connected,
@@ -136,23 +146,30 @@ class AppViewModel(
 
     fun callTool(name: String, arguments: JsonObject) {
         val activeClient = client ?: return
+        val myGeneration = ++callGeneration
         _toolCall.value = ToolCallUiState(isLoading = true)
         toolCallJob = viewModelScope.launch {
-            val response = try {
-                activeClient.callTool(name, arguments)
+            val outcome = try {
+                ToolCallUiState(isLoading = false, response = activeClient.callTool(name, arguments))
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                JsonRpcResponse(
-                    id = JsonPrimitive(0),
-                    error = JsonRpcError(code = -1, message = networkErrorMessage(e)),
-                )
+                // Transport-szintű hiba: banner-mező, nem JSON-RPC error válasz (az a ResponsePanel).
+                ToolCallUiState(isLoading = false, error = networkErrorMessage(e))
             }
             // Ha közben más profilhoz csatlakoztunk (connect lezárta a klienst),
             // az elavult választ eldobjuk - nem írhatja felül az új állapotot.
             if (client !== activeClient) return@launch
-            _toolCall.value = ToolCallUiState(isLoading = false, response = response)
+            // Két callTool ugyanazon a kliensten: a lassabb, korábbi hívás eredménye
+            // nem írhatja felül a frissebb hívás állapotát.
+            if (myGeneration != callGeneration) return@launch
+            _toolCall.value = outcome
         }
+    }
+
+    /** Törli a transport-szintű hiba-banner állapotot (a felhasználó nyomja meg a bezárás után). */
+    fun clearToolCallError() {
+        _toolCall.update { it.copy(error = null) }
     }
 
     fun clearLog() = LogStore.clear()

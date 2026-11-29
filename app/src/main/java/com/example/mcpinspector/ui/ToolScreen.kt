@@ -45,6 +45,7 @@ import com.example.mcpinspector.mcp.ToolDescriptor
 import com.example.mcpinspector.mcp.buildFormFields
 import com.example.mcpinspector.mcp.buildToolArguments
 import com.example.mcpinspector.mcp.JsonRpcError
+import com.example.mcpinspector.ui.components.ErrorBanner
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
@@ -60,6 +61,7 @@ fun ToolScreen(
     tool: ToolDescriptor,
     toolCallState: ToolCallUiState,
     onCall: (JsonObject) -> Unit,
+    onClearError: () -> Unit,
     onBack: () -> Unit,
 ) {
     val fields = remember(tool) { buildFormFields(tool.inputSchema) }
@@ -78,6 +80,9 @@ fun ToolScreen(
         }
     }
     var validationError by remember { mutableStateOf<String?>(null) }
+    // A legutóbb sikeresen validált hívás argumentumai: a retry ezt küldi újra,
+    // így a felhasználó az űrlapot módosíthatja a hiba után, a retry nem küld félkész értékeket.
+    var lastCalledArgs by remember(tool) { mutableStateOf<JsonObject?>(null) }
 
     Scaffold(
         topBar = {
@@ -119,6 +124,7 @@ fun ToolScreen(
                     when (val result = buildToolArguments(fields, values)) {
                         is FormValidationResult.Valid -> {
                             validationError = null
+                            lastCalledArgs = result.arguments
                             onCall(result.arguments)
                         }
                         is FormValidationResult.Invalid -> {
@@ -130,6 +136,17 @@ fun ToolScreen(
                 enabled = !toolCallState.isLoading,
             ) {
                 Text("Hívás")
+            }
+
+            // Transport-szintű hiba banner (JSON-RPC error válasz a ResponsePanel-ben marad).
+            if (!toolCallState.isLoading) {
+                toolCallState.error?.let { err ->
+                    ErrorBanner(
+                        message = err,
+                        onRetry = { lastCalledArgs?.let(onCall) },
+                        onDismiss = onClearError,
+                    )
+                }
             }
 
             if (toolCallState.isLoading) {
