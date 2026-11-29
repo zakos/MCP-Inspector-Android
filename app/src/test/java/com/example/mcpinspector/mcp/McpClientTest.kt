@@ -30,7 +30,7 @@ class McpClientTest {
     private val json = Json { ignoreUnknownKeys = true }
 
     private fun requestBody(request: HttpRequestData): String =
-        (request.body as OutgoingContent.ByteArrayContent).bytes.decodeToString()
+        (request.body as OutgoingContent.ByteArrayContent).bytes().decodeToString()
 
     private fun requestIdOf(request: HttpRequestData): String =
         json.parseToJsonElement(requestBody(request)).jsonObject["id"]!!.toString()
@@ -74,7 +74,7 @@ class McpClientTest {
 
             // id matching: the event for OUR request id was picked, not the trailing bogus one
             assertNull(initResponse.error)
-            assertEquals(json.parseToJsonElement(requests[0]).jsonObject["id"], initResponse.id)
+            assertEquals(json.parseToJsonElement(requestBody(requests[0])).jsonObject["id"], initResponse.id)
             assertEquals("fake-server", client.serverInfo?.get("name")?.jsonPrimitive?.content)
 
             val outcome = client.listTools()

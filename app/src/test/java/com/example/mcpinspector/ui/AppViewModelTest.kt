@@ -74,7 +74,7 @@ class AppViewModelTest {
     private fun connectSucceedingHttp(toolCallHandler: suspend (callCount: Int) -> String?): HttpClient {
         var callCount = 0
         return HttpClient(MockEngine { request ->
-            val body = (request.body as OutgoingContent.ByteArrayContent).bytes.decodeToString()
+            val body = (request.body as OutgoingContent.ByteArrayContent).bytes().decodeToString()
             when {
                 body.contains("\"initialize\"") -> respond(
                     content = initJson,
@@ -219,7 +219,7 @@ class AppViewModelTest {
                 profile,
                 onExchange = {},
                 httpClient = HttpClient(MockEngine { request ->
-                    val body = (request.body as OutgoingContent.ByteArrayContent).bytes.decodeToString()
+                    val body = (request.body as OutgoingContent.ByteArrayContent).bytes().decodeToString()
                     if (body.contains("\"initialize\"")) {
                         if (profile.name == "slow") {
                             gate.await()
