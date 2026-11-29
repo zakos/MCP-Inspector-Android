@@ -3,6 +3,8 @@ package com.example.mcpinspector.mcp
 import com.example.mcpinspector.data.ServerProfile
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.cio.CIO
+import io.ktor.client.plugins.HttpTimeout
+import io.ktor.client.plugins.timeout
 import io.ktor.client.request.headers
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
@@ -50,7 +52,13 @@ open class McpClient(
         // szerint viszont ez kötelező tag, hiánya "invalid request" hibát okoz.
         encodeDefaults = true
     }
-    private val http = httpClient ?: HttpClient(CIO)
+    private val http = httpClient ?: HttpClient(CIO) {
+        install(HttpTimeout) {
+            connectTimeoutMillis = 10_000
+            requestTimeoutMillis = 30_000
+            socketTimeoutMillis = 30_000
+        }
+    }
 
     private var sessionId: String? = null
 
@@ -94,19 +102,21 @@ open class McpClient(
             put("name", name)
             put("arguments", arguments)
         }
-        return send("tools/call", params)
+        // A tools/call hosszú ideig futhat szerveroldalon - a 30 s alap helyett
+        // 120 s per-request timeout jut neki.
+        return send("tools/call", params, requestTimeoutMillis = 120_000)
     }
 
     open fun close() {
         http.close()
     }
 
-    private suspend fun send(method: String, params: JsonElement?): JsonRpcResponse {
+    private suspend fun send(method: String, params: JsonElement?, requestTimeoutMillis: Long? = null): JsonRpcResponse {
         val id = nextRequestId()
         val bodyText = json.encodeToString(JsonRpcRequest(id = id, method = method, params = params))
         val reqHeaders = buildRequestHeaders()
 
-        val httpResponse = postRpc(bodyText, reqHeaders)
+        val httpResponse = postRpc(bodyText, reqHeaders, requestTimeoutMillis)
         val responseBody = runCatching { httpResponse.bodyAsText() }.getOrDefault("")
         recordExchange(method, reqHeaders, bodyText, httpResponse, responseBody)
 
@@ -122,13 +132,18 @@ open class McpClient(
         recordExchange(method, reqHeaders, bodyText, httpResponse, responseBody)
     }
 
-    private suspend fun postRpc(bodyText: String, reqHeaders: Map<String, String>): HttpResponse =
+    private suspend fun postRpc(
+        bodyText: String,
+        reqHeaders: Map<String, String>,
+        requestTimeoutMillis: Long? = null,
+    ): HttpResponse =
         http.post(profile.url) {
             reqHeaders.forEach { (key, value) ->
                 if (!key.equals(HttpHeaders.ContentType, ignoreCase = true)) headers.append(key, value)
             }
             contentType(ContentType.Application.Json)
             setBody(bodyText)
+            requestTimeoutMillis?.let { timeout { requestTimeoutMillis = it } }
         }
 
     private fun recordExchange(
