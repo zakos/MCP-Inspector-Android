@@ -4,6 +4,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import java.util.concurrent.atomic.AtomicInteger
 
 /** A JSON-RPC 2.0 request that expects a response (carries an [id]). */
 @Serializable
@@ -59,7 +60,7 @@ data class InitializeResult(
     val serverInfo: JsonObject? = null,
 )
 
-private var idCounter = 0
+private val idCounter = AtomicInteger(0)
 
 /** Generates a fresh JSON-RPC request id, unique within this process. */
-fun nextRequestId(): JsonElement = JsonPrimitive(++idCounter)
+fun nextRequestId(): JsonElement = JsonPrimitive(idCounter.incrementAndGet())
