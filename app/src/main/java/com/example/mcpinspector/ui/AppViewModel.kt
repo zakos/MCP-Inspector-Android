@@ -36,7 +36,13 @@ data class ToolCallUiState(
     val response: JsonRpcResponse? = null,
 )
 
-class AppViewModel(application: Application) : AndroidViewModel(application) {
+class AppViewModel(
+    application: Application,
+    /** Test seam: lets tests inject a McpClient backed by a scripted HTTP engine. */
+    private val clientFactory: (ServerProfile) -> McpClient = { profile ->
+        McpClient(profile) { exchange -> LogStore.record(profile.name, exchange) }
+    },
+) : AndroidViewModel(application) {
 
     private val profileStore = ProfileStore(application)
 
@@ -66,7 +72,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         _toolCall.value = ToolCallUiState()
         _connection.value = ConnectionUiState(status = ConnectionStatus.Connecting)
 
-        val newClient = McpClient(profile) { exchange -> LogStore.record(profile.name, exchange) }
+        val newClient = clientFactory(profile)
         client = newClient
 
         viewModelScope.launch {

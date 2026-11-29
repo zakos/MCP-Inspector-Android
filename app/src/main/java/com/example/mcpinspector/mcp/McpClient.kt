@@ -37,9 +37,11 @@ data class McpExchange(
  * plus the `notifications/initialized` notification. Every exchange is reported via
  * [onExchange] so the UI can show the raw protocol traffic, not just parsed results.
  */
-class McpClient(
+open class McpClient(
     private val profile: ServerProfile,
     private val onExchange: (McpExchange) -> Unit = {},
+    /** Test seam: inject a MockEngine-backed HttpClient instead of the real CIO engine. */
+    httpClient: HttpClient? = null,
 ) {
     private val json = Json {
         ignoreUnknownKeys = true
@@ -48,7 +50,7 @@ class McpClient(
         // szerint viszont ez kötelező tag, hiánya "invalid request" hibát okoz.
         encodeDefaults = true
     }
-    private val http = HttpClient(CIO)
+    private val http = httpClient ?: HttpClient(CIO)
 
     private var sessionId: String? = null
 
@@ -95,7 +97,7 @@ class McpClient(
         return send("tools/call", params)
     }
 
-    fun close() {
+    open fun close() {
         http.close()
     }
 

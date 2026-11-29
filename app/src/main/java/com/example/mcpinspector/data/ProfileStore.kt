@@ -9,7 +9,8 @@ import kotlinx.coroutines.flow.map
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
-private val Context.dataStore by preferencesDataStore(name = "server_profiles")
+// internal (not private) so same-module unit tests can seed/clear raw DataStore state.
+internal val Context.dataStore by preferencesDataStore(name = "server_profiles")
 
 /** Persists [ServerProfile]s (including their header values, e.g. bearer tokens) via DataStore. */
 class ProfileStore(private val context: Context) {
